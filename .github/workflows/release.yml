@@ -32,7 +32,7 @@ jobs:
         run: test "$(cat .github/release/VERSION)" = "${GITHUB_REF_NAME#v}"
       - name: Wait for the packages this one depends on
         run: |
-          sh .github/release/wait-for-npm.sh @messagio/sdk-browser "0.1.0"
+          sh .github/release/wait-for-npm.sh @messagio/sdk-browser "0.2.0"
       - run: npm install --no-audit --no-fund --no-package-lock
       - run: npm run build
       - run: mkdir artifacts && npm pack --pack-destination artifacts

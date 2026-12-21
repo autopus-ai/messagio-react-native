@@ -2,6 +2,7 @@ import { inspectIdentityToken, piiHint, validateItem } from "@messagio/sdk-brows
 import { buildContext, UUID_V4, uuidv4 } from "./context";
 import { deliver, type DeliveryState } from "./delivery";
 import type { Identity } from "./plan";
+import { ProductSession, type ProductEvent } from "./product-session";
 import { Queue, type Item } from "./queue";
 import { KEYS, memoryStorage, Persister } from "./storage";
 import type { Consent, Diagnostic, Json, MsgmcpOptions } from "./types";
@@ -29,6 +30,9 @@ export class Msgmcp {
   private interval: ReturnType<typeof setInterval> | null = null;
   private readonly subscription: { remove(): void } | null;
   private readonly warned = new Set<string>();
+  private product = new ProductSession();
+  private destroyed = false;
+  private pendingClears = 0;
 
   constructor(private readonly options: MsgmcpOptions) {
     if (!/^pk_[0-9a-f]{32}$/.test(options.key)) throw new Error("msgmcp: a publishable key (pk_...) is required");
@@ -54,8 +58,13 @@ export class Msgmcp {
     this.ready = this.restore();
     this.chain = this.ready.catch(() => undefined);
     this.subscription = options.appState?.addEventListener("change", (state) => {
-      if (state === "background") void this.flush();
+      if (state === "active") this.appOpened();
+      if (state === "background") {
+        this.appBackgrounded();
+        void this.flush();
+      }
     }) ?? null;
+    if (options.productAnalytics && options.appState?.currentState === "active") this.appOpened();
   }
 
   get queued() {
@@ -68,6 +77,33 @@ export class Msgmcp {
     void this.run(() => this.trackNow(event, properties));
   }
 
+  appOpened() {
+    this.productEvent("app.opened");
+  }
+
+  appBackgrounded() {
+    this.productEvent("app.backgrounded");
+  }
+
+  screenViewed(screenKey: string) {
+    this.productEvent("screen.viewed", screenKey);
+  }
+
+  elementClicked(elementKey: string) {
+    this.productEvent("element.clicked", elementKey);
+  }
+
+  // Check consent on the same ordered chain as grant, denial and reset. Unlike
+  // manual track(), these events never enter a pending-consent queue.
+  private productEvent(event: ProductEvent, key?: string) {
+    if (this.options.productAnalytics !== true || this.destroyed) return;
+    const now = this.now();
+    void this.run(() => {
+      if (this.consent !== "granted" || this.destroyed) return;
+      return this.product.record(event, key, now, (name, props) => this.trackNow(name, props));
+    });
+  }
+
   // identify needs a token the app's backend signed for exactly this user id.
   identify(userId: string, { token, traits }: { token: string; traits?: Record<string, Json> }) {
     void this.run(() => this.identifyNow(userId, token, traits));
@@ -75,13 +111,26 @@ export class Msgmcp {
 
   // Marketing consent can only be withdrawn here; granting it needs the secret-key path.
   setConsent({ analytics, marketing }: { analytics: boolean; marketing?: false }) {
-    void this.run(() => (analytics ? this.grant(marketing === false) : this.deny()));
+    if (analytics) void this.run(() => this.grant(marketing === false));
+    else this.discard(() => this.deny());
+  }
+
+  // Block the current delivery loop immediately. Only the corresponding queued
+  // clear can lift its barrier, so a subsequent grant cannot resume an old batch.
+  private discard(clear: () => void) {
+    this.pendingClears++;
+    void this.run(async () => {
+      this.product = new ProductSession();
+      clear();
+      await this.store.settled();
+      this.pendingClears--;
+    });
   }
 
   // reset starts a fresh anonymous identity on logout: new anonymous id, token forgotten,
   // queue cleared. Consent is kept because it is the device owner's choice.
   reset() {
-    void this.run(() => {
+    this.discard(() => {
       this.anonymousId = this.id();
       if (this.consent === "granted") this.store.set(KEYS.anonymousId, this.anonymousId);
       this.token = null;
@@ -100,6 +149,7 @@ export class Msgmcp {
   }
 
   destroy() {
+    this.destroyed = true;
     if (this.interval) clearInterval(this.interval);
     this.interval = null;
     this.clearRetry();
@@ -123,7 +173,7 @@ export class Msgmcp {
     if (stored && UUID_V4.test(stored)) this.anonymousId = stored;
     else this.store.set(KEYS.anonymousId, this.anonymousId);
     this.token = await this.store.read(KEYS.token);
-    await this.queue.enablePersistence();
+    await this.queue.enablePersistence(true);
     this.startInterval();
   }
 
@@ -133,7 +183,7 @@ export class Msgmcp {
     this.store.set(KEYS.consent, "granted");
     this.store.set(KEYS.anonymousId, this.anonymousId);
     if (this.token) this.store.set(KEYS.token, this.token);
-    await this.queue.enablePersistence();
+    await this.queue.enablePersistence(false);
     this.startInterval();
     // Tell the profile about the grant once, and about a marketing opt-out whenever asked.
     if (!wasGranted || marketingOptOut) {
@@ -214,13 +264,13 @@ export class Msgmcp {
       },
       send: { fetcher: this.fetcher, url: this.url, appId: this.options.appId, timeoutMs: this.options.requestTimeoutMs ?? 30000 },
       retry: (delay) => setTimeout(() => void this.run(() => this.flushNow("retry")), delay),
-      active: () => this.consent === "granted",
+      active: () => this.pendingClears === 0 && this.consent === "granted",
     });
     await this.store.settled();
   }
 
   private startInterval() {
-    if (this.interval) return;
+    if (this.interval || this.destroyed) return;
     this.interval = setInterval(() => void this.run(() => this.flushNow("interval")), this.options.flushIntervalMs ?? 5000);
   }
 
