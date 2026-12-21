@@ -26,10 +26,11 @@ export class Queue {
   }
 
   // Loads what an earlier run persisted ahead of anything gathered in memory, then saves.
-  async enablePersistence() {
+  async enablePersistence(restore: boolean) {
     if (this.persistent) return;
     // The client runs commands one at a time, so nothing mutates the queue during this read.
-    const stored = await this.store.read(KEYS.queue);
+    // Only a previously granted launch may recover a pending disk mirror.
+    const stored = restore ? await this.store.read(KEYS.queue) : null;
     this.persistent = true;
     let restored: Entry[] = [];
     try {

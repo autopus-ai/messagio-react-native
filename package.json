@@ -1,6 +1,6 @@
 {
   "name": "@messagio/sdk-react-native",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "React Native event and identity SDK for the Messagio CRM ingest (publishable keys only, no native module)",
   "main": "./dist/index.js",
@@ -27,7 +27,7 @@
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "@messagio/sdk-browser": "^0.1.0",
+    "@messagio/sdk-browser": "^0.2.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
   },

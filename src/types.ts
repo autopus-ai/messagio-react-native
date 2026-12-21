@@ -13,6 +13,7 @@ export interface KeyValueStorage {
 
 // The slice of React Native's AppState the SDK uses, so tests can drive it by hand.
 export interface AppStateLike {
+  readonly currentState?: string | null;
   addEventListener(type: "change", listener: (state: string) => void): { remove(): void };
 }
 
@@ -61,6 +62,8 @@ export interface MsgmcpOptions {
   storage?: KeyValueStorage;
   onDiagnostic?: (diagnostic: Diagnostic) => void;
   appState?: AppStateLike | null;
+  // Opt in to consent-gated lifecycle, screen and interaction events. Off by default.
+  productAnalytics?: boolean;
   fetch?: typeof fetch;
   now?: () => number;
   random?: () => number;

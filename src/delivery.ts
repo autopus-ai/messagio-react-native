@@ -36,8 +36,10 @@ export async function deliver(run: Delivery) {
       if (plan.drop.size) continue;
       return;
     }
+    // Planning can report a diagnostic that synchronously revokes consent.
+    if (!run.active()) return;
     const result = await post(run.send.fetcher, { ...run.send, body: plan.body });
-    if (!apply(run, plan, result)) return;
+    if (!run.active() || !apply(run, plan, result)) return;
   }
 }
 
