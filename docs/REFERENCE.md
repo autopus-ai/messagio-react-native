@@ -144,7 +144,7 @@ Set `appState: null` to observe your own lifecycle instead.
 | Clock | items the server would reject `too_old` (30 days, or 34 days raw) are dropped locally |
 | Identity | `user_id` only while the token has > 30 s left; `401 identity_token_invalid` forgets the token and re-queues the batch once without `user_id`/traits |
 | Item results | quiet codes (`event_name_unregistered`, `invalid_event_id`, `dropped_consent`, `too_old`) reported once per code as `server_dropped`, others as `item_rejected`; never retried |
-| Context | `library.name` is `msgmcp-ios` / `msgmcp-android` by platform (the names the server maps to its ios/android source), `library.version` `0.1.0+react-native`; app id/version/build, OS, locale, IANA time zone; no IP, user agent or device model |
+| Context | `library.name` is `msgmcp-ios` / `msgmcp-android` by platform (the names the server maps to its ios/android source), `library.version` `0.2.0+react-native`; app id/version/build, OS, locale, IANA time zone; no IP, user agent or device model |
 
 ## Unverified
 
